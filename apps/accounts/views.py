@@ -77,6 +77,7 @@ class DepartmentRoleViewSet(ModelViewSet):
     serializer_class = DepartmentRoleSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = None
+    ordering_fields = ['id']
 
 
 class CountryViewSet(ModelViewSet):
