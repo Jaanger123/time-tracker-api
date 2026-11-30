@@ -7,6 +7,7 @@ from django.db.models import F, OuterRef, Subquery
 
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.generics import GenericAPIView
+from rest_framework.filters import OrderingFilter
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -77,7 +78,10 @@ class DepartmentRoleViewSet(ModelViewSet):
     serializer_class = DepartmentRoleSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = None
+
+    filter_backends = [OrderingFilter]
     ordering_fields = ['id']
+    ordering = ['id']
 
 
 class CountryViewSet(ModelViewSet):
