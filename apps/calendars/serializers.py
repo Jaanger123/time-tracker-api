@@ -11,7 +11,8 @@ from django.db.models import Q
 
 from rest_framework import serializers
 
-from.validators import validate_time_entry_period
+from apps.accounts.models import DepartmentRole
+from .validators import validate_time_entry_period
 from .utils import safe_filename
 from .models import *
 
@@ -176,10 +177,16 @@ class TimeEntryWriteSerializer(serializers.ModelSerializer):
 
         task_type = validated_data.get('task_type')
 
-        validated_data['is_approved'] = task_type.name in {
-            TaskType.INTERNAL,
-            TaskType.LEAVE,
-        }
+        validated_data['is_approved'] = (
+            task_type.name in {
+                TaskType.INTERNAL,
+                TaskType.LEAVE,
+            }
+            or (
+                user.department_role
+                and user.department_role.name == DepartmentRole.MANAGING_PARTNER
+            )
+        )
 
         leave_document_obj = None
 
@@ -274,7 +281,16 @@ class TimeEntryWriteSerializer(serializers.ModelSerializer):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
 
-        setattr(instance, 'is_approved', False)
+        if (
+            instance.user.department_role
+            and instance.user.department_role.name == DepartmentRole.MANAGING_PARTNER
+        ):
+            instance.is_approved = True
+        elif instance.project_code_id:
+            instance.is_approved = False
+        else:
+            instance.is_approved = True
+
         instance.save()
 
         return instance
