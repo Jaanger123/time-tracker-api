@@ -40,13 +40,16 @@ def get_headers(report_days):
         'working_hours',
         'worked_days',
         'worked_hours',
-        'weekends_holidays',
+        'internal_hours',
+        'external_hours',
+        'weekends',
+        'holidays',
         'paid_leaves',
         'non_paid_leaves',
         'business_trips',
         'sick_leaves',
         'day_offs',
-        'maternity_leave_days',
+        'maternity_leave_hours',
         'skipped_days',
     ]
 

@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from collections import defaultdict
 
+from apps.projects.models import TaskType
 from apps.accounts.models import User, UserStatusHistory, UserStatus
 from apps.calendars.models import TimeEntry, Calendar, CountrySettings
 
@@ -166,23 +167,39 @@ def summarize_entries(entries):
     Converts multiple TimeEntry objects for one day into a single summary.
     '''
 
-    working_hours = 0
+    internal_hours = 0
+    external_hours = 0
     leave_hours = 0
     leave_code = None
+    leave_hours_by_type = defaultdict(int)
 
     for entry in entries:
+        task_type = entry.task_type.name
         task_name = entry.task.name
 
-        if task_name in ATTENDANCE_CODES:
+        # if task_name in ATTENDANCE_CODES:
+        #     leave_code = ATTENDANCE_CODES[task_name]
+        #     leave_hours += entry.hours
+        if task_type == TaskType.INTERNAL:
+            internal_hours += entry.hours
+
+        elif task_type == TaskType.LEAVE and task_name in ATTENDANCE_CODES:
             leave_code = ATTENDANCE_CODES[task_name]
             leave_hours += entry.hours
+
+            leave_type = ATTENDANCE_CODES_TYPE_MAPPING[leave_code]
+            leave_hours_by_type[leave_type] += entry.hours
         else:
-            working_hours += entry.hours
+            internal_hours += entry.hours
+
 
     return {
-        'working_hours': working_hours,
+        'working_hours': internal_hours + external_hours,
+        'internal_hours': internal_hours,
+        'external_hours': external_hours,
         'leave_hours': leave_hours,
         'leave_code': leave_code,
+        'leave_hours_by_type': leave_hours_by_type,
     }
 
 def is_employed(periods, day):
@@ -373,13 +390,16 @@ def build_user_row(
         'working_hours': 0,
         'worked_days': 0,
         'worked_hours': 0,
-        'weekends_holidays': 0,
+        'internal_hours': 0,
+        'external_hours': 0,
+        'weekends': 0,
+        'holidays': 0,
         'paid_leaves': 0,
         'non_paid_leaves': 0,
         'business_trips': 0,
         'sick_leaves': 0,
         'day_offs': 0,
-        'maternity_leave_days': 0,
+        'maternity_leave_hours': 0,
         'skipped_days': 0,
     }
 
@@ -393,6 +413,8 @@ def build_user_row(
         )
 
         row[str(day.day)] = cell['value']
+        entries = entries_by_day.get(day, [])
+        summary = summarize_entries(entries)
 
         if (
             not calendar[day]['is_weekend']
@@ -413,30 +435,43 @@ def build_user_row(
         if cell['type'] == CELL_WORKED:
             row['worked_days'] += 1
             row['worked_hours'] += cell['hours']
+            row['internal_hours'] += summary['internal_hours']
+            row['external_hours'] += summary['external_hours']
 
-        elif cell['type'] == CELL_WEEKEND or cell['type'] == CELL_HOLIDAY:
-            row['weekends_holidays'] += 1
+        elif cell['type'] == CELL_WEEKEND:
+            row['weekends'] += settings.hours_per_day
 
-        elif cell['type'] == CELL_PAID_LEAVE:
-            row['paid_leaves'] += 1
+        elif cell['type'] == CELL_HOLIDAY:
+            row['holidays'] += settings.hours_per_day
 
-        elif cell['type'] == CELL_NON_PAID_LEAVE:
-            row['non_paid_leaves'] += 1
+        # elif cell['type'] == CELL_PAID_LEAVE:
+        #     row['paid_leaves'] += 1
 
-        elif cell['type'] == CELL_BUSINESS_TRIP:
-            row['business_trips'] += 1
+        # elif cell['type'] == CELL_NON_PAID_LEAVE:
+        #     row['non_paid_leaves'] += 1
 
-        elif cell['type'] == CELL_SICK:
-            row['sick_leaves'] += 1
+        # elif cell['type'] == CELL_BUSINESS_TRIP:
+        #     row['business_trips'] += 1
 
-        elif cell['type'] == CELL_DAY_OFF:
-            row['day_offs'] += 1
+        # elif cell['type'] == CELL_SICK:
+        #     row['sick_leaves'] += 1
+
+        # elif cell['type'] == CELL_DAY_OFF:
+        #     row['day_offs'] += 1
 
         elif cell['type'] == CELL_MATERNITY:
-            row['maternity_leave_days'] += 1
+            row['maternity_leave_hours'] += settings.hours_per_day
 
         elif cell['type'] == CELL_SKIPPED:
             row['skipped_days'] += 1
+
+        leave_hours = summary['leave_hours_by_type']
+
+        row['paid_leaves'] += leave_hours[CELL_PAID_LEAVE]
+        row['non_paid_leaves'] += leave_hours[CELL_NON_PAID_LEAVE]
+        row['business_trips'] += leave_hours[CELL_BUSINESS_TRIP]
+        row['sick_leaves'] += leave_hours[CELL_SICK]
+        row['day_offs'] += leave_hours[CELL_DAY_OFF]
 
     return row
 

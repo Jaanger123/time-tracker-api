@@ -278,8 +278,29 @@ class TimeEntryWriteSerializer(serializers.ModelSerializer):
         return entries[-1]
 
     def update(self, instance, validated_data):
+        uploaded_file = validated_data.pop('leave_document', None)
+    
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+
+        if uploaded_file:
+            if instance.leave_document:
+                self.update_leave_document(
+                    document=instance.leave_document,
+                    uploaded_file=uploaded_file,
+                    user=instance.user,
+                    task=instance.task,
+                    start_date=instance.date,
+                    end_date=instance.date,
+                )
+            else:
+                instance.leave_document = self.create_leave_document(
+                    uploaded_file=uploaded_file,
+                    user=instance.user,
+                    task=instance.task,
+                    start_date=instance.date,
+                    end_date=instance.date,
+                )
 
         if (
             instance.user.department_role
@@ -294,6 +315,50 @@ class TimeEntryWriteSerializer(serializers.ModelSerializer):
         instance.save()
 
         return instance
+
+    def create_leave_document(self, uploaded_file, user, task, start_date, end_date):
+        ext = Path(uploaded_file.name).suffix
+
+        generated_name = (
+            f'{safe_filename(user.first_name)}_'
+            f'{safe_filename(user.last_name)}_'
+            f'{safe_filename(task.name)}_'
+            f'{start_date}_'
+            f'{end_date}_'
+            f'{uuid.uuid4().hex[:8]}'
+            f'{ext}'
+        )
+
+        return LeaveDocument.objects.create(
+            user=user,
+            file=uploaded_file,
+            original_filename=generated_name,
+        )
+
+    def update_leave_document(self, document, uploaded_file, user, task, start_date, end_date):
+        ext = Path(uploaded_file.name).suffix
+
+        generated_name = (
+            f'{safe_filename(user.first_name)}_'
+            f'{safe_filename(user.last_name)}_'
+            f'{safe_filename(task.name)}_'
+            f'{start_date}_'
+            f'{end_date}_'
+            f'{uuid.uuid4().hex[:8]}'
+            f'{ext}'
+        )
+
+        old_file = document.file
+
+        document.file = uploaded_file
+        document.original_filename = generated_name
+        document.save(update_fields=['file', 'original_filename'])
+
+        # Delete the previous physical file
+        if old_file:
+            old_file.delete(save=False)
+
+        return document
 
 
 class CalendarSerializer(serializers.ModelSerializer):
