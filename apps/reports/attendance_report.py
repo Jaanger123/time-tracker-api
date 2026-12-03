@@ -190,7 +190,7 @@ def summarize_entries(entries):
             leave_type = ATTENDANCE_CODES_TYPE_MAPPING[leave_code]
             leave_hours_by_type[leave_type] += entry.hours
         else:
-            internal_hours += entry.hours
+            external_hours += entry.hours
 
 
     return {
