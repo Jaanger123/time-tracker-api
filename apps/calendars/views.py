@@ -1,11 +1,16 @@
-from datetime import datetime
-from email import header
+from collections import defaultdict
 
+from decimal import Decimal
+
+import openpyxl
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font
-import openpyxl
+
+from datetime import datetime
+from datetime import timedelta
 
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.filters import OrderingFilter
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -17,10 +22,8 @@ from django.http import HttpResponse
 
 from apps.calendars.pagination import TimeEntryPagination
 from apps.calendars.services.approval import get_approval_data, get_approvable_time_entries
-from apps.reports.attendance_excel import export_attendance_excel
-from apps.reports.attendance_report import build_report
 
-from .utils import get_country, filter_report_by_params, filter_leaves_by_params
+from .utils import filter_time_entries_by_params, get_country, filter_report_by_params, filter_leaves_by_params
 from .services.monitoring import get_monitoring_data
 from .services.dashboard import get_dashboard_data
 from .permissions import IsOwnerOrAdmin, IsTimeEntryApprover
@@ -90,6 +93,31 @@ class TimeEntryViewSet(ModelViewSet):
     serializer_class = TimeEntryReadSerializer
     permission_classes = [IsAuthenticated, IsOwnerOrAdmin]
     pagination_class = TimeEntryPagination
+    filter_backends = [OrderingFilter]
+
+    ordering_fields = [
+        'id',
+        'date',
+        'hours',
+        'user_email',
+        'user_country_code',
+        'country_code',
+        'user_department',
+        'position',
+        'position_priority',
+        'detailed_grade',
+        'grade_priority',
+        'client_name',
+        'project_department',
+        'code',
+        'project_service_line',
+        'task_type_name',
+        'task_name',
+        'status_name',
+        'is_approved',
+    ]
+
+    ordering = ['date', 'id']
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -107,13 +135,15 @@ class TimeEntryViewSet(ModelViewSet):
     def get_queryset(self):
         start_date = self.request.query_params.get('start_date')
         end_date = self.request.query_params.get('end_date')
-        base_queryset = super().get_queryset()
+        queryset = super().get_queryset()
         user = self.request.user
 
         if start_date and end_date:
-            base_queryset = base_queryset.filter(date__gte=start_date, date__lte=end_date)
+            queryset = queryset.filter(date__gte=start_date, date__lte=end_date)
 
-        return base_queryset.filter(user=user.id)
+        queryset = queryset.filter(user=user.id)
+
+        return self.annotate_time_entries(queryset)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -122,7 +152,7 @@ class TimeEntryViewSet(ModelViewSet):
         return {'request': self.request}
 
     def paginate_queryset(self, queryset):
-        if self.action == 'list' or self.action == 'dashboard':
+        if self.action == 'dashboard':
             return None
 
         return super().paginate_queryset(queryset)
@@ -153,6 +183,161 @@ class TimeEntryViewSet(ModelViewSet):
 
         return response
 
+    def annotate_time_entries(self, queryset):
+        return queryset.annotate(
+            user_email=F('user__email'),
+            user_country_code=F('user__country__code'),
+            country_code=F('country__code'),
+            user_department=F('user__department__name'),
+            position=F('user__position__name'),
+            position_priority=F('user__position__priority'),
+            detailed_grade=F('user__grade__name'),
+            grade_priority=F('user__grade__priority'),
+            client_name=F('client__name'),
+            project_department=F('project_code__project__department__name'),
+            code=F('project_code__code'),
+            project_service_line=F('project_code__project__service_line__name'),
+            task_type_name=F('task_type__name'),
+            task_name=F('task__name'),
+            status_name=F('user__status__name'),
+        )
+
+    def build_entry_group(self, entries, start_date, end_date):
+        first_entry = entries[0]
+
+        total_hours = sum(
+            (Decimal(str(entry['hours'])) for entry in entries),
+            Decimal('0')
+        )
+
+        return {
+            'id': (
+                f"{first_entry['id']}-"
+                f"{start_date.isoformat()}-"
+                f"{end_date.isoformat()}"
+            ),
+            'is_grouped': len(entries) > 1,
+            'start_date': start_date,
+            'end_date': end_date,
+            'total_hours': float(total_hours),
+            'entries': entries,
+        }
+
+    def group_time_entries(self, queryset, serialized_entries):
+        entries_by_key = defaultdict(lambda: defaultdict(list))
+
+        # Group entries by project code, task type, task and date.
+        for obj, serialized in zip(queryset, serialized_entries):
+            key = (
+                obj.project_code_id,
+                obj.task_type_id,
+                obj.task_id,
+            )
+
+            entries_by_key[key][obj.date].append(serialized)
+
+        groups = []
+
+        for dates in entries_by_key.values():
+            sorted_dates = sorted(dates)
+
+            current_entries = []
+            current_start_date = None
+            previous_date = None
+
+            for date in sorted_dates:
+                daily_entries = dates[date]
+
+                if (
+                    previous_date is not None
+                    and date != previous_date + timedelta(days=1)
+                ):
+                    groups.append(
+                        self.build_entry_group(
+                            current_entries,
+                            current_start_date,
+                            previous_date,
+                        )
+                    )
+
+                    current_entries = []
+                    current_start_date = None
+
+                if current_start_date is None:
+                    current_start_date = date
+
+                current_entries.extend(daily_entries)
+                previous_date = date
+
+            if current_entries:
+                groups.append(
+                    self.build_entry_group(
+                        current_entries,
+                        current_start_date,
+                        previous_date,
+                    )
+                )
+
+        # Keep groups ordered by date, then by the first entry ID.
+        groups.sort(
+            key=lambda group: (
+                group['start_date'],
+                group['entries'][0]['id'],
+            )
+        )
+
+        return {'groups': groups}
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        queryset = filter_time_entries_by_params(request, queryset)
+        queryset = self.filter_queryset(queryset)
+
+        grouped = request.query_params.get('grouped', 'false').lower() == 'true'
+
+        if not grouped:
+            page = self.paginate_queryset(queryset)
+
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
+
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
+
+        serialized_entries = self.get_serializer(queryset, many=True).data
+
+        grouped_data = self.group_time_entries(
+            queryset,
+            serialized_entries
+        )
+
+        page = self.paginate_queryset(grouped_data['groups'])
+
+        if page is not None:
+            return self.get_paginated_response(page)
+
+        return Response(grouped_data)
+
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='my-project-codes',
+    )
+    def my_project_codes(self, request):
+        project_codes = (
+            self.get_queryset()
+            .filter(project_code__isnull=False)
+            .values(
+                'project_code_id',
+                code=F('project_code__code'),
+            )
+            .distinct()
+            .order_by('code')
+        )
+
+        return Response(project_codes)
+
     @action(detail=False, methods=['get'])
     def report(self, request):
         queryset = TimeEntry.objects.all().select_related(
@@ -165,45 +350,30 @@ class TimeEntryViewSet(ModelViewSet):
         )
 
         queryset = filter_report_by_params(request, queryset)
+        queryset = self.annotate_time_entries(queryset)
 
-        queryset = (
-            queryset.annotate(
-                user_email=F('user__email'),
-                user_country_code=F('user__country__code'),
-                country_code=F('country__code'),
-                user_department=F('user__department__name'),
-                position=F('user__position__name'),
-                detailed_grade=F('user__grade__name'),
-                client_name=F('client__name'),
-                project_department=F('project_code__project__department__name'),
-                code=F('project_code__code'),
-                project_service_line=F('project_code__project__service_line__name'),
-                task_type_name=F('task_type__name'),
-                task_name=F('task__name'),
-                status_name=F('user__status__name')
-            )
-            .values(
-                'id',
-                'date',
-                'user_email',
-                'user_country_code',
-                'country_code',
-                'user_department',
-                'position',
-                'detailed_grade',
-                'hours',
-                'project_department',
-                'client_name',
-                'code',
-                'project_service_line',
-                'task_type_name',
-                'task_name',
-                'description',
-                'status_name',
-                'is_approved',
-            )
-            .order_by('user_email', 'date', 'id')
+        queryset = queryset.values(
+            'id',
+            'date',
+            'user_email',
+            'user_country_code',
+            'country_code',
+            'user_department',
+            'position',
+            'detailed_grade',
+            'hours',
+            'project_department',
+            'client_name',
+            'code',
+            'project_service_line',
+            'task_type_name',
+            'task_name',
+            'description',
+            'status_name',
+            'is_approved',
         )
+
+        queryset = self.filter_queryset(queryset)
 
         format_type = request.query_params.get('export', 'json')
 
@@ -223,12 +393,20 @@ class TimeEntryViewSet(ModelViewSet):
     @action(detail=False, methods=['get'])
     def leaves(self, request):
         queryset = (
-            self.queryset
+            TimeEntry.objects
+            .select_related(
+                'user',
+                'country',
+                'client',
+                'task_type',
+                'task'
+            )
             .filter(task_type__name=TaskType.LEAVE)
-            .order_by('user__email', 'date', 'id')
         )
 
         queryset = filter_leaves_by_params(request, queryset)
+        queryset = self.annotate_time_entries(queryset)
+        queryset = self.filter_queryset(queryset)
 
         # format_type = request.query_params.get('export', 'json')
 
@@ -237,10 +415,7 @@ class TimeEntryViewSet(ModelViewSet):
 
         page = self.paginate_queryset(queryset)
 
-        serializer = LeaveReportSerializer(
-            page,
-            many=True,
-        )
+        serializer = LeaveReportSerializer(page, many=True)
 
         return self.get_paginated_response(serializer.data)
 
@@ -265,36 +440,6 @@ class TimeEntryViewSet(ModelViewSet):
         data = get_dashboard_data(user, year, month)
 
         return Response(data)
-
-    @action(detail=False, methods=['get'])
-    def attendance(self, request):
-        serializer = AttendanceReportSerializer(
-            data=request.query_params
-        )
-        serializer.is_valid(raise_exception=True)
-
-        start_date = serializer.validated_data['start_date']
-        end_date = serializer.validated_data['end_date']
-
-        report_days = [
-            start_date + timedelta(days=i)
-            for i in range((end_date - start_date).days + 1)
-        ]
-
-        report = build_report(
-            country_id=serializer.validated_data['country_id'],
-            report_start=start_date,
-            report_end=end_date,
-        )
-
-        format_type = request.query_params.get('export', 'json')
-
-        if format_type == 'excel':
-            return export_attendance_excel(report, report_days)
-
-        page = self.paginate_queryset(report['report'])
-
-        return self.get_paginated_response(page)
 
     @action(
         detail=False,

@@ -18,6 +18,10 @@ class Role(models.Model):
 
 class Position(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    priority = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['priority', 'id']
 
     def __str__(self):
         return self.name
@@ -27,6 +31,10 @@ class Grade(models.Model):
     name = models.CharField(max_length=100, unique=True)
     short_name = models.CharField(max_length=50)
     position = models.ForeignKey(Position, on_delete=models.SET_NULL, null=True, blank=True, related_name='grades')
+    priority = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['priority', 'id']
 
     def __str__(self):
         return f'{self.position if self.position else "N/A"} - {self.name}'

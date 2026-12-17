@@ -1,7 +1,8 @@
 from datetime import date, timedelta
 
-from django.shortcuts import get_object_or_404
 from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
+from django.db import transaction
 
 from django.db.models import F, OuterRef, Subquery
 
@@ -47,8 +48,35 @@ class RoleViewSet(ModelViewSet):
 class PositionViewSet(ModelViewSet):
     queryset = Position.objects.all()
     serializer_class = PositionSerializer
-    permission_classes = [IsAuthenticated]
     pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [IsAuthenticated()]
+
+        return [IsAdminRole()]
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        ids = request.data.get('ids')
+
+        if not isinstance(ids, list) or not ids:
+            raise ValidationError({'ids': 'A non-empty list of IDs is required.'})
+
+        positions = list(Position.objects.filter(id__in=ids))
+
+        if len(positions) != len(ids) or len(set(ids)) != len(ids):
+            raise ValidationError({'ids': 'Invalid or duplicate position IDs.'})
+
+        positions_by_id = {position.id: position for position in positions}
+
+        with transaction.atomic():
+            for priority, position_id in enumerate(ids, start=1):
+                positions_by_id[position_id].priority = priority
+
+            Position.objects.bulk_update(positions, ['priority'])
+
+        return Response({'detail': 'Positions reordered successfully.'})
 
 
 class GradeViewSet(ModelViewSet):
@@ -56,14 +84,49 @@ class GradeViewSet(ModelViewSet):
         'position'
     )
     serializer_class = GradeReadSerializer
-    permission_classes = [IsAuthenticated]
     pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [IsAuthenticated()]
+
+        return [IsAdminRole()]
 
     def get_serializer_class(self):
         if self.action in ['list', 'retrieve']:
             return GradeReadSerializer
 
         return GradeCreateSerializer
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        position_id = request.data.get('position_id')
+        ids = request.data.get('ids')
+
+        if position_id is None:
+            raise ValidationError({'position_id': 'Position ID is required.'})
+
+        if not isinstance(ids, list) or not ids:
+            raise ValidationError({'ids': 'A non-empty list of IDs is required.'})
+
+        grades = list(
+            Grade.objects.filter(position_id=position_id, id__in=ids)
+        )
+
+        if len(grades) != len(ids) or len(set(ids)) != len(ids):
+            raise ValidationError({
+                'ids': 'Invalid or duplicate grade IDs for this position.'
+            })
+
+        grades_by_id = {grade.id: grade for grade in grades}
+
+        with transaction.atomic():
+            for priority, grade_id in enumerate(ids, start=1):
+                grades_by_id[grade_id].priority = priority
+
+            Grade.objects.bulk_update(grades, ['priority'])
+
+        return Response({'detail': 'Grades reordered successfully.'})
 
 
 class DepartmentViewSet(ModelViewSet):
@@ -262,7 +325,12 @@ class UserViewSet(ModelViewSet):
         'department_role', 
         'country',
         'status',
-    ).order_by('id')
+    ).order_by(
+        'position__priority',
+        'grade__priority',
+        'last_name',
+        'first_name',
+    )
     serializer_class = UserReadSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = UserPagination
@@ -273,10 +341,10 @@ class UserViewSet(ModelViewSet):
         'first_name', 
         'last_name', 
         'email', 
-        'position_name', 
+        'position_priority',
+        'grade_priority',
         'department_name', 
         'department_role_name', 
-        'grade_name',
         'country_code',
         'role_name',
         'status_name',
@@ -369,9 +437,11 @@ class UserViewSet(ModelViewSet):
 
         return queryset.annotate(
             position_name=F('position__name'),
+            position_priority=F('position__priority'),
+            grade_name=F('grade__name'),
+            grade_priority=F('grade__priority'),
             department_name=F('department__name'),
             department_role_name=F('department_role__name'),
-            grade_name=F('grade__name'),
             country_code=F('country__code'),
             role_name=F('role__name'),
             status_name=F('status__name'),

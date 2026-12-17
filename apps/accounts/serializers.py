@@ -27,7 +27,7 @@ class GradeReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Grade
-        fields = ['id', 'name', 'position', 'short_name']
+        fields = ['id', 'name', 'position', 'short_name', 'priority']
 
     def get_position(self, obj):
         return obj.position.id if obj.position else None
@@ -42,15 +42,20 @@ class GradeCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Grade
-        fields = ['id', 'name', 'position', 'short_name']
+        fields = ['id', 'name', 'position', 'short_name', 'priority']
 
 
 class PositionSerializer(serializers.ModelSerializer):
-    grades = GradeReadSerializer(many=True, read_only=True)
+    grades = serializers.SerializerMethodField()
 
     class Meta:
         model = Position
         fields = ['id', 'name', 'grades']
+
+    def get_grades(self, obj):
+        grades = obj.grades.order_by('priority', 'id')
+
+        return GradeReadSerializer(grades, many=True).data
 
 
 class DepartmentSerializer(serializers.ModelSerializer):

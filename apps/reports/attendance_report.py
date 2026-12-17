@@ -110,6 +110,13 @@ def get_report_users(
             'last_name',
             'first_name',
         )
+        .order_by(
+            'position__priority',
+            'grade__priority',
+            'department__name',
+            'last_name',
+            'first_name',
+        )
     )
 
     histories_by_user = load_status_history(country_id)
@@ -416,6 +423,9 @@ def build_user_row(
         entries = entries_by_day.get(day, [])
         summary = summarize_entries(entries)
 
+        row['internal_hours'] += summary['internal_hours']
+        row['external_hours'] += summary['external_hours']
+
         if (
             not calendar[day]['is_weekend']
             and not calendar[day]['is_holiday']
@@ -435,8 +445,6 @@ def build_user_row(
         if cell['type'] == CELL_WORKED:
             row['worked_days'] += 1
             row['worked_hours'] += cell['hours']
-            row['internal_hours'] += summary['internal_hours']
-            row['external_hours'] += summary['external_hours']
 
         elif cell['type'] == CELL_WEEKEND:
             row['weekends'] += settings.hours_per_day
@@ -475,7 +483,7 @@ def build_user_row(
 
     return row
 
-def build_report(
+def build_attendance_report(
     *,
     country_id,
     report_start,
@@ -495,8 +503,6 @@ def build_report(
         report_end,
         settings,
     )
-
-    print(calendar)
 
     entries_by_user = get_entries_by_user(
         country_id,

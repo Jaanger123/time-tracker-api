@@ -185,6 +185,7 @@ def filter_report_by_params(request, queryset):
     description = request.query_params.get('description')
     task_name = request.query_params.get('task_name')
     status_name = request.query_params.get('status_name')
+    is_approved = request.query_params.get('is_approved')
 
     if start_date:
         queryset = queryset.filter(date__gte=start_date)
@@ -233,6 +234,9 @@ def filter_report_by_params(request, queryset):
 
     if status_name:
         queryset = queryset.filter(user__status__name__icontains=status_name)
+
+    if is_approved:
+        queryset = queryset.filter(is_approved=is_approved.lower() == 'true')
 
     return queryset
 
@@ -346,6 +350,38 @@ def filter_monitoring_by_params(request, data):
         new_data.append(obj)
 
     return new_data
+
+def filter_time_entries_by_params(request, queryset):
+    start_date = request.query_params.get('start_date')
+    end_date = request.query_params.get('end_date')
+    client_name = request.query_params.get('client_name')
+    code = request.query_params.get('code')
+    description = request.query_params.get('description')
+    task_name = request.query_params.get('task_name')
+    is_approved = request.query_params.get('is_approved')
+
+    if start_date:
+        queryset = queryset.filter(date__gte=start_date)
+
+    if end_date:
+        queryset = queryset.filter(date__lte=end_date)
+
+    if client_name:
+        queryset = queryset.filter(client__name__icontains=client_name)
+
+    if code:
+        queryset = queryset.filter(project_code__code__icontains=code)
+
+    if description:
+        queryset = queryset.filter(description__icontains=description)
+
+    if task_name:
+        queryset = queryset.filter(task__name__icontains=task_name)
+
+    if is_approved:
+        queryset = queryset.filter(is_approved=is_approved.lower() == 'true')
+
+    return queryset
 
 def create_licensee_time_entries(
     user,
