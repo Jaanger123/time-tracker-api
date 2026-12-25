@@ -328,8 +328,8 @@ class UserViewSet(ModelViewSet):
     ).order_by(
         'position__priority',
         'grade__priority',
-        'last_name',
         'first_name',
+        'last_name',
     )
     serializer_class = UserReadSerializer
     permission_classes = [IsAuthenticated]
@@ -478,6 +478,11 @@ class UserViewSet(ModelViewSet):
                 DepartmentRole.PARTNER,
                 DepartmentRole.MANAGER,
             ]
+        ).order_by(
+            'position__priority',
+            'grade__priority',
+            'first_name',
+            'last_name',
         )
         serializer = UserReadSerializer(supervisors, many=True)
 

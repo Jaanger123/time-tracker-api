@@ -1,5 +1,8 @@
 from datetime import datetime, date
+
 from sqlite3 import IntegrityError
+
+from django.db import transaction
 
 from apps.projects.models import ProjectCode
 
@@ -31,21 +34,45 @@ def get_months(start_date, end_date):
 def create_initial_code(project):
     try:
         if project.is_code_recurring:
-            today = datetime.now().date()
-            months = get_months(
-                start_date=project.agreement_date,
-                end_date=today
-            )
-            project_codes = []
+            with transaction.atomic():
+                today = datetime.now().date()
+                months = get_months(
+                    start_date=project.agreement_date,
+                    end_date=today
+                )
 
-            for month in months:
-                code = generate_base_code(
-                    project=project, 
-                    year=str(month.year)
-                ) + f'_M{month.month:02d}'
-                project_codes.append(ProjectCode(project=project, code=code))
+                codes = [
+                    generate_base_code(
+                        project=project,
+                        year=str(month.year)
+                    ) + f'_M{month.month:02d}'
+                    for month in months
+                ]
 
-            return ProjectCode.objects.bulk_create(project_codes)
+                # Reassign existing orphaned codes.
+                orphaned_codes = ProjectCode.objects.filter(
+                    code__in=codes,
+                    project__isnull=True
+                )
+                orphaned_codes.update(project=project)
+
+                # Find codes that already exist.
+                existing_codes = set(
+                    ProjectCode.objects.filter(
+                        code__in=codes
+                    ).values_list('code', flat=True)
+                )
+
+                # Create only missing codes.
+                new_codes = [
+                    ProjectCode(project=project, code=code)
+                    for code in codes
+                    if code not in existing_codes
+                ]
+
+                created_codes = ProjectCode.objects.bulk_create(new_codes)
+
+                return list(orphaned_codes) + created_codes
 
         else:
             base_code = generate_base_code(

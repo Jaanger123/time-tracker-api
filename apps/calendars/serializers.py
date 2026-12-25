@@ -50,13 +50,26 @@ class TimeEntryReadSerializer(serializers.ModelSerializer):
         decimal_places=1,
         coerce_to_string=False,
     )
+
     user = serializers.ReadOnlyField(source='user.email')
+    user_id = serializers.ReadOnlyField()
+
     country = serializers.SerializerMethodField()
+    country_id = serializers.ReadOnlyField()
+
     client = serializers.SerializerMethodField()
+    client_id = serializers.ReadOnlyField()
+
     project_color = serializers.SerializerMethodField()
     project_code = serializers.SerializerMethodField()
+    project_code_id = serializers.ReadOnlyField()
+
     task_type = serializers.SerializerMethodField()
+    task_type_id = serializers.ReadOnlyField()
+
     task = serializers.SerializerMethodField()
+    task_id = serializers.ReadOnlyField()
+
     leave_document = serializers.SerializerMethodField()
 
     class Meta:
@@ -454,53 +467,3 @@ class CalendarSerializer(serializers.ModelSerializer):
         instance.save()
 
         return instance
-
-
-class LeaveReportSerializer(serializers.ModelSerializer):
-    hours = serializers.DecimalField(
-        max_digits=3,
-        decimal_places=1,
-        coerce_to_string=False,
-    )
-    user_email = serializers.CharField(source='user.email')
-    user_country_code = serializers.CharField(source='user.country.code')
-    user_department = serializers.CharField(source='user.department.name')
-    position = serializers.CharField(source='user.position.name')
-    detailed_grade = serializers.CharField(source='user.grade.name')
-    task_type = serializers.CharField(source='task_type.name')
-    task = serializers.CharField(source='task.name')
-    leave_document = serializers.SerializerMethodField()
-
-    class Meta:
-        model = TimeEntry
-        fields = [
-            'date',
-            'user_email',
-            'user_country_code',
-            'user_department',
-            'position',
-            'detailed_grade',
-            'task_type',
-            'task',
-            'hours',
-            'description',
-            'leave_document',
-            'is_approved',
-        ]
-
-    def get_country(self, obj):
-        return obj.country.code if obj.country else None
-
-    def get_leave_document(self, obj):
-        if not obj.leave_document:
-            return None
-
-        return {
-            'id': obj.leave_document.id,
-            'name': (
-                obj.leave_document.original_filename
-                or Path(obj.leave_document.file.name).name
-            ),
-            'url': obj.leave_document.file.url,
-        }
-

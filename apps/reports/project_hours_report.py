@@ -20,7 +20,6 @@ def load_project_hours(
             Q(project_code__isnull=False)
             | Q(task_type__name=TaskType.INTERNAL),
             date__range=(start_date, end_date),
-            # is_approved=True,
         )
         .select_related(
             'user',
@@ -36,10 +35,10 @@ def load_project_hours(
             'project_code__project__country',
         )
         .order_by(
-            'user__email',
+            'user__position__priority',
+            'user__grade__priority',
             'project_code__code',
-            'date',
-            'id',
+            'user__email',
         )
     )
 
@@ -168,12 +167,5 @@ def build_project_hours_report(
                 report_days=report_days,
             )
         )
-
-    rows.sort(
-        key=lambda row: (
-            row['full_name'],
-            row['project_code'],
-        )
-    )
 
     return rows

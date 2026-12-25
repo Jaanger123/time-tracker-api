@@ -86,7 +86,10 @@ def get_approval_data(request):
             'task',
         )
         .order_by(
-            'user__email',
+            'user__position__priority',
+            'user__grade__priority',
+            'user__first_name',
+            'user__last_name',
             'project_code__code',
             'date',
             'id',

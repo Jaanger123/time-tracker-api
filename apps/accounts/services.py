@@ -11,17 +11,15 @@ def create_user_status_history(
     status,
     started_at
 ):
-    duplicate_exists = UserStatusHistory.objects.filter(
+    statuses = UserStatusHistory.objects.filter(
         user=user,
         status=status,
         started_at=started_at,
-    ).exists()
+    )
+    duplicate_exists = statuses.exists()
 
     if duplicate_exists:
-        raise ValidationError({
-            'message': 
-                'This user already has this status with the same start date.'
-        })
+        return statuses.first()
 
     history = UserStatusHistory.objects.create(
         user=user,

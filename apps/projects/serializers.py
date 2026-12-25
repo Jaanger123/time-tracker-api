@@ -96,17 +96,33 @@ class ProjectCodeReadSerializer(serializers.ModelSerializer):
 
 class ProjectReadSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
+    status_id = serializers.ReadOnlyField()
+    status_started_at = serializers.DateField(read_only=True)
+
     country = serializers.SerializerMethodField()
+    country_id = serializers.ReadOnlyField()
+
     manager = serializers.SerializerMethodField()
     manager_name = serializers.SerializerMethodField()
+    manager_id = serializers.ReadOnlyField()
+
     client = serializers.SerializerMethodField()
+    client_id = serializers.ReadOnlyField()
+
     department = serializers.SerializerMethodField()
+    department_id = serializers.ReadOnlyField()
+
     service_line = serializers.SerializerMethodField()
+    service_line_id = serializers.ReadOnlyField()
+
     task_type = serializers.SerializerMethodField()
+    task_type_id = serializers.ReadOnlyField()
+
     service_type = serializers.SerializerMethodField()
+    service_type_id = serializers.ReadOnlyField()
+
     codes = serializers.SerializerMethodField()
     closed_date = serializers.DateField(read_only=True)
-    status_started_at = serializers.DateField(read_only=True)
 
     class Meta:
         model = Project
@@ -167,29 +183,12 @@ class ProjectReadSerializer(serializers.ModelSerializer):
         ).data
 
 
-class ProjectDetailSerializer(serializers.ModelSerializer):
-    status = serializers.ReadOnlyField(source='status.name')
-    country = serializers.ReadOnlyField(source='country.code')
-    manager = serializers.ReadOnlyField(source='manager.name')
-    manager_name = serializers.SerializerMethodField()
-    client = serializers.ReadOnlyField(source='client.name')
-    department = serializers.ReadOnlyField(source='department.name')
-    service_line = serializers.ReadOnlyField(source='service_line.name')
-    service_type = serializers.ReadOnlyField(source='service_type.name')
+class ProjectDetailSerializer(ProjectReadSerializer):
     tasks = serializers.SerializerMethodField()
-    codes = serializers.SerializerMethodField()
-    closed_date = serializers.DateField(read_only=True)
-    status_started_at = serializers.DateField(read_only=True)
 
     class Meta:
         model = Project
         fields = '__all__'
-
-    def get_manager_name(self, obj):
-        if not obj.manager:
-            return None
-
-        return f'{obj.manager.first_name} {obj.manager.last_name}'.strip()
 
     def get_tasks(self, obj):
         tasks = Task.objects.filter(task_type=obj.task_type, is_active=True)

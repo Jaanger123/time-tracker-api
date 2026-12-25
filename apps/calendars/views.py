@@ -23,7 +23,7 @@ from django.http import HttpResponse
 from apps.calendars.pagination import TimeEntryPagination
 from apps.calendars.services.approval import get_approval_data, get_approvable_time_entries
 
-from .utils import filter_time_entries_by_params, get_country, filter_report_by_params, filter_leaves_by_params
+from .utils import filter_time_entries_by_params, get_country, filter_report_by_params
 from .services.monitoring import get_monitoring_data
 from .services.dashboard import get_dashboard_data
 from .permissions import IsOwnerOrAdmin, IsTimeEntryApprover
@@ -117,7 +117,7 @@ class TimeEntryViewSet(ModelViewSet):
         'is_approved',
     ]
 
-    ordering = ['date', 'id']
+    ordering = ['position_priority', 'grade_priority', 'user_email']
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -389,35 +389,6 @@ class TimeEntryViewSet(ModelViewSet):
         page = self.paginate_queryset(queryset)
 
         return self.get_paginated_response(page)
-
-    @action(detail=False, methods=['get'])
-    def leaves(self, request):
-        queryset = (
-            TimeEntry.objects
-            .select_related(
-                'user',
-                'country',
-                'client',
-                'task_type',
-                'task'
-            )
-            .filter(task_type__name=TaskType.LEAVE)
-        )
-
-        queryset = filter_leaves_by_params(request, queryset)
-        queryset = self.annotate_time_entries(queryset)
-        queryset = self.filter_queryset(queryset)
-
-        # format_type = request.query_params.get('export', 'json')
-
-        # if format_type == 'excel':
-        #     return self._generate_excel(queryset)
-
-        page = self.paginate_queryset(queryset)
-
-        serializer = LeaveReportSerializer(page, many=True)
-
-        return self.get_paginated_response(serializer.data)
 
     @action(detail=False, methods=['get'])
     def monitoring(self, request):

@@ -4,6 +4,7 @@ from datetime import date
 
 from django.db.models import Sum, Q
 
+from apps.reports.attendance_report import build_employment_periods
 from apps.calendars.models import CountrySettings, TimeEntry
 from apps.calendars.utils import get_working_days_list
 
@@ -17,13 +18,41 @@ def get_dashboard_data(user, year, month):
     daily_hours = settings.hours_per_day
     working_days = set(settings.working_days)
 
+    # Get user's employment periods.
+    histories = user.status_history.select_related(
+        'status'
+    ).order_by('started_at')
+
+    employment_periods = build_employment_periods(histories)
+
+    working_days_list = get_working_days_list(
+        start_date,
+        end_date,
+        user.country_id,
+        working_days
+    )
+
+    # Keep only working days when the user was employed.
+    employee_working_days = [
+        day
+        for day in working_days_list
+        if any(
+            period_start <= day
+            and (period_end is None or day <= period_end)
+            for period_start, period_end in employment_periods
+        )
+    ]
+
+    total_working_days = len(employee_working_days)
+    expected_hours = total_working_days * daily_hours
+
     queryset = TimeEntry.objects.filter(
         user=user,
         date__range=(start_date, end_date)
     )
 
     totals = queryset.aggregate(
-            total_hours=Sum('hours'),
+        total_hours=Sum('hours'),
         approved_hours=Sum(
             'hours',
             filter=Q(is_approved=True)
@@ -39,17 +68,6 @@ def get_dashboard_data(user, year, month):
     not_approved_hours = totals['not_approved_hours'] or 0
 
     total_records = queryset.count()
-
-    working_days_list = get_working_days_list(
-        start_date,
-        end_date,
-        user.country_id,
-        working_days
-    )
-
-    total_working_days = len(working_days_list)
-
-    expected_hours = total_working_days * daily_hours
 
     worked_days = (
         queryset.values_list('date', flat=True)

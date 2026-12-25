@@ -41,38 +41,23 @@ def get_status_for_day(histories, day):
 
 def build_employment_periods(histories):
     periods = []
-
     current_start = None
 
     for history in histories:
         status = history.status.name
 
-        if (
-            status in START_STATUSES
-            and current_start is None
-        ):
+        if status in START_STATUSES and current_start is None:
             current_start = history.started_at
 
-        elif (
-            status in END_STATUSES
-            and current_start
-        ):
-            periods.append(
-                (
-                    current_start,
-                    history.started_at - timedelta(days=1),
-                )
-            )
-
+        elif status in END_STATUSES and current_start:
+            periods.append((
+                current_start,
+                history.started_at - timedelta(days=1),
+            ))
             current_start = None
 
     if current_start:
-        periods.append(
-            (
-                current_start,
-                None,
-            )
-        )
+        periods.append((current_start, None))
 
     return periods
 
@@ -104,11 +89,6 @@ def get_report_users(
             'department',
             'position',
             'grade',
-        )
-        .order_by(
-            'department__name',
-            'last_name',
-            'first_name',
         )
         .order_by(
             'position__priority',

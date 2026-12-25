@@ -69,34 +69,70 @@ class DepartmentSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
     def get_members(self, obj):
-        members = User.objects.filter(
-            department=obj,
-            department_role__name=DepartmentRole.MEMBER
-        ).distinct()
+        members = (
+            User.objects.filter(
+                department=obj,
+                department_role__name=DepartmentRole.MEMBER
+            )
+            .distinct()
+            .order_by(
+                'position__priority',
+                'grade__priority',
+                'first_name',
+                'last_name',
+            )
+        )
 
         return UserReadSerializer(members, many=True).data
 
     def get_managers(self, obj):
-        managers = User.objects.filter(
-            department=obj, 
-            department_role__name=DepartmentRole.MANAGER
-        ).distinct()
+        managers = (
+            User.objects.filter(
+                department=obj, 
+                department_role__name=DepartmentRole.MANAGER
+            )
+            .distinct()
+            .order_by(
+                'position__priority',
+                'grade__priority',
+                'first_name',
+                'last_name',
+            )
+        )
 
         return UserReadSerializer(managers, many=True).data
 
     def get_partners(self, obj):
-        managers = User.objects.filter(
-            department=obj, 
-            department_role__name=DepartmentRole.PARTNER
-        ).distinct()
+        managers = (
+            User.objects.filter(
+                department=obj, 
+                department_role__name=DepartmentRole.PARTNER
+            )
+            .distinct()
+            .order_by(
+                'position__priority',
+                'grade__priority',
+                'first_name',
+                'last_name',
+            )
+        )
 
         return UserReadSerializer(managers, many=True).data
 
     def get_managing_partners(self, obj):
-        managers = User.objects.filter(
-            department=obj, 
-            department_role__name=DepartmentRole.MANAGING_PARTNER
-        ).distinct()
+        managers = (
+            User.objects.filter(
+                department=obj, 
+                department_role__name=DepartmentRole.MANAGING_PARTNER
+            )
+            .distinct()
+            .order_by(
+                'position__priority',
+                'grade__priority',
+                'first_name',
+                'last_name',
+            )
+        )
 
         return UserReadSerializer(managers, many=True).data
 
@@ -233,14 +269,20 @@ class UserReadSerializer(serializers.ModelSerializer):
             'last_name',
             'phone_number',
             'role',
+            'role_id',
             'position',
+            'position_id',
             'grade',
+            'grade_id',
             'grade_started_at',
             'department',
+            'department_id',
             'department_role',
+            'department_role_id',
             'country',
             'country_id',
             'status',
+            'status_id',
             'status_started_at',
             'is_active',
             'hired',

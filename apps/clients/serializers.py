@@ -29,9 +29,18 @@ class PieSerializer(serializers.ModelSerializer):
 
 class ClientSerializer(serializers.ModelSerializer):
     sector = serializers.SerializerMethodField()
+    sector_id = serializers.ReadOnlyField()
+
     country = serializers.SerializerMethodField()
+    country_id = serializers.ReadOnlyField()
+
     country_of_ubo = serializers.SerializerMethodField()
+    country_of_ubo_id = serializers.ReadOnlyField()
+
+    user_id = serializers.ReadOnlyField()
+
     pie = serializers.SerializerMethodField()
+    pie_id = serializers.ReadOnlyField()
 
     class Meta:
         model = Client
