@@ -293,18 +293,26 @@ class TimeEntryViewSet(ModelViewSet):
         queryset = filter_time_entries_by_params(request, queryset)
         queryset = self.filter_queryset(queryset)
 
-        grouped = request.query_params.get('grouped', 'false').lower() == 'true'
+        grouped = request.query_params.get(
+            'grouped', 'false'
+        ).lower() == 'true'
+
+        pagination = request.query_params.get(
+            'pagination', 'true'
+        ).lower() == 'true'
 
         if not grouped:
-            page = self.paginate_queryset(queryset)
+            if pagination:
+                page = self.paginate_queryset(queryset)
 
-            if page is not None:
-                serializer = self.get_serializer(page, many=True)
-                return self.get_paginated_response(serializer.data)
+                if page is not None:
+                    serializer = self.get_serializer(page, many=True)
+                    return self.get_paginated_response(serializer.data)
 
             serializer = self.get_serializer(queryset, many=True)
             return Response(serializer.data)
 
+        # Group entries before pagination.
         serialized_entries = self.get_serializer(queryset, many=True).data
 
         grouped_data = self.group_time_entries(
@@ -312,10 +320,11 @@ class TimeEntryViewSet(ModelViewSet):
             serialized_entries
         )
 
-        page = self.paginate_queryset(grouped_data['groups'])
+        if pagination:
+            page = self.paginate_queryset(grouped_data['groups'])
 
-        if page is not None:
-            return self.get_paginated_response(page)
+            if page is not None:
+                return self.get_paginated_response(page)
 
         return Response(grouped_data)
 
