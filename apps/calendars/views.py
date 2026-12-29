@@ -356,7 +356,7 @@ class TimeEntryViewSet(ModelViewSet):
             'project_code',
             'task_type',
             'task'
-        )
+        ).order_by('-date')
 
         queryset = filter_report_by_params(request, queryset)
         queryset = self.annotate_time_entries(queryset)
